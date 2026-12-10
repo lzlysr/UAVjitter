@@ -113,6 +113,16 @@ classdef TestTask3BaselinesIncm < matlab.unittest.TestCase
             testCase.verifyEqual(metrics.interferenceLeakage, 36, 'AbsTol', 1e-12);
             testCase.verifyEqual(metrics.sinrLinear, 1 / 40.25, 'AbsTol', 1e-12);
             testCase.verifyEqual(metrics.sinrDb, 10 * log10(1 / 40.25), 'AbsTol', 1e-12);
+            % 复标量改变实际输出尺度，但等范数指标和SINR不受影响。
+            scaled = uav.metrics.evaluate(10i*w, truth, cfg);
+            testCase.verifyEqual(scaled.desiredGain, 100*metrics.desiredGain, 'RelTol', 1e-12);
+            testCase.verifyEqual(scaled.interferenceLeakage, 100*metrics.interferenceLeakage, 'RelTol', 1e-12);
+            testCase.verifyEqual(scaled.sinrLinear, metrics.sinrLinear, 'RelTol', 1e-12);
+            testCase.verifyEqual(scaled.unitNormDesiredGain, metrics.unitNormDesiredGain, 'RelTol', 1e-12);
+            testCase.verifyEqual(scaled.unitNormInterferenceLeakage, ...
+                metrics.unitNormInterferenceLeakage, 'RelTol', 1e-12);
+            testCase.verifyEqual(4*metrics.unitNormDesiredGain / ...
+                (metrics.unitNormInterferenceLeakage+1), metrics.sinrLinear, 'RelTol', 1e-12);
 
             noInterfererTruth = struct( ...
                 'trueASVs', [1; 0], ...
@@ -121,6 +131,7 @@ classdef TestTask3BaselinesIncm < matlab.unittest.TestCase
                 'trueIncm', eye(2));
             noInterfererMetrics = uav.metrics.evaluate(w, noInterfererTruth, cfg);
             testCase.verifyEqual(noInterfererMetrics.interferenceLeakage, 0, 'AbsTol', 0);
+            testCase.verifyEqual(noInterfererMetrics.unitNormInterferenceLeakage, 0, 'AbsTol', 0);
             testCase.verifyEqual(noInterfererMetrics.sinrLinear, 1 / 4.25, 'AbsTol', 1e-12);
         end
 

@@ -67,6 +67,16 @@ classdef TestClassicIncmSweeps < matlab.unittest.TestCase
                 testCase.verifyTrue(isfile(value.artifacts.pdf));
                 testCase.verifyTrue(isfile(value.artifacts.png));
                 testCase.verifyTrue(isfile(value.artifacts.csv));
+                for metric = ["unitNormDesiredGain", "unitNormInterferenceLeakage"]
+                    samples = value.raw.(metric);
+                    testCase.verifyTrue(all(isfinite(samples(~unavailable)), 'all'));
+                    testCase.verifyTrue(all(isnan(samples(unavailable)), 'all'));
+                end
+                report = readtable(value.artifacts.csv);
+                testCase.verifyEqual(report.medianUnitNormDesiredGain, ...
+                    value.summary.unitNormDesiredGain.median(:), 'AbsTol', 1e-12);
+                testCase.verifyEqual(report.medianUnitNormInterferenceLeakage, ...
+                    value.summary.unitNormInterferenceLeakage.median(:), 'AbsTol', 1e-12);
                 for method = 2:numel(value.methodNames)
                     testCase.verifyEqual(value.raw.snapshotSignatures(:, :, :, 1, :), ...
                         value.raw.snapshotSignatures(:, :, :, method, :));

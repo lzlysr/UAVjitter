@@ -188,6 +188,30 @@ classdef TestTemporalCovfit < matlab.unittest.TestCase
             testCase.verifyEqual(estimatedPowers,powers,'AbsTol',1e-8);
         end
 
+        function unmatchedResolvedInterferenceSurvivesTemporalMerge(testCase)
+            cfg = config("preliminary");
+            cfg.array.Nx = 3;
+            cfg.array.Ny = 3;
+            cfg = uav.config.validate(cfg);
+            sources = [-0.45,0.35;-0.23,0.35];
+            nominal = cfg.derived.nominalDirectionCosines(:,1).';
+            A = uav.array.steeringUPA([nominal;sources].',3,3,cfg.array.spacingOverLambda);
+            M = cfg.derived.M;
+            obs = struct('Rx',(A.*[10,400,180])*A'+eye(M),'X',zeros(M,32));
+            [baseIncm,base] = uav.incm.localCovfit(obs,cfg);
+            testCase.assertSize(base.interfererCandidateNodes,[2,2]);
+            prior = struct('nodes',sources(1,:),'powers',400,'confirmedOutside',true);
+
+            [~,next,details] = uav.incm.temporalCovfit(obs,prior,cfg,baseIncm,base);
+
+            testCase.assertTrue(details.temporalApplied);
+            testCase.assertEqual(details.temporalMatched,[true;false]);
+            testCase.verifyEqual(details.interfererCandidateNodes(2,:), ...
+                base.interfererCandidateNodes(2,:));
+            testCase.verifyGreaterThan(details.interfererFittedPowers(2),0);
+            testCase.verifySize(next.nodes,[2,2]);
+        end
+
         function temporalPowerPenaltyMovesTowardPreviousPower(testCase)
             cfg = config("smoke");
             A = cfg.derived.nominalSteering;

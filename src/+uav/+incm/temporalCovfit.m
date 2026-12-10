@@ -77,7 +77,8 @@ end
 
 % 保留相对强且未被关联结果覆盖的当前CovFit候选，容许新干扰进入。
 newStrong = powers > settings.minimumTrackPowerRatio * max([powers;0]);
-notCovered = all(distances(nodes,current) > settings.associationDistance,2);
+% 两组节点均来自本期。使用同周期合并距离，避免把邻近的不同干扰当成重复。
+notCovered = all(distances(nodes,current) > settings.mergeDistance,2);
 fresh = nodes(newStrong & notCovered,:);
 room = max(0,cfg.incm.localCovfit.maximumCandidateCount-size(current,1));
 fresh = fresh(1:min(size(fresh,1),room),:);
