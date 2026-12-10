@@ -45,6 +45,38 @@ classdef TestMatchedCovfit < matlab.unittest.TestCase
             testCase.verifyTrue(all(isfinite(incm), 'all'));
             testCase.verifyLessThanOrEqual(max(sum(details.interfererCandidateNodes.^2, 2)), 1 + 4*eps);
         end
+        function rankDeficientCovfitReturnsDiagnosticsWithoutConsoleWarnings(testCase)
+            % 重放会发出秩亏警告的普通CovFit观测，检查静音范围和校验结果。
+            cfg = config("preliminary");
+            cfg.array.Nx = 3;
+            cfg.array.Ny = 3;
+            cfg.timeline.L = 32;
+            cfg.attitude.stdDeg(:) = 24;
+            cfg = uav.config.validate(cfg);
+            point = 13; % 原扫描中24度对应的子流索引。
+            scenarioSeed = uav.experiment.substream(cfg, 6, point, 2, 0, "scenario");
+            snapshotSeed = uav.experiment.substream(cfg, 6, point, 2, 1, "snapshot");
+            scenario = uav.scenario.generate(cfg, ...
+                uav.util.makeStream(cfg.random.baseSeed, scenarioSeed));
+            obs = uav.scenario.generatePeriod(cfg, scenario, 1, ...
+                uav.util.makeStream(cfg.random.baseSeed, snapshotSeed));
+            safe = uav.experiment.algorithmObservation(obs);
+            warningId = 'MATLAB:rankDeficientMatrix';
+            original = warning('query', warningId);
+            testCase.addTeardown(@() warning(original));
+            warning('on', warningId);
+
+            terminalText = evalc('[incm, details] = uav.incm.upaCovfit(safe, cfg);');
+
+            testCase.verifyEmpty(strtrim(terminalText));
+            restored = warning('query', warningId);
+            testCase.verifyEqual(restored.state, 'on');
+            testCase.verifyLessThan(details.fitDiagnostics.dictionaryRank, size(details.candidateManifold, 2));
+            testCase.verifyTrue(ismember(details.fitDiagnostics.solverExitFlag, [0, 1]));
+            testCase.verifyGreaterThanOrEqual(details.fitDiagnostics.solverIterations, 0);
+            testCase.verifyLessThan(details.relativeKktResidual, cfg.incm.localCovfit.kktTolerance);
+            testCase.verifyTrue(all(isfinite(incm), 'all'));
+        end
         function bothArraysShareCandidatesNoiseAndFit(testCase)
             for shape={[3,3],[9,1]}
                 for L=[8,32]

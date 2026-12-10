@@ -65,25 +65,19 @@ if exist('gcp','file') == 2
     pool = gcp('nocreate');
     if ~isempty(pool), workerCount = pool.NumWorkers; end
 end
-% 每个扫描点独立。只复用调用者已开启的并行池，默认顺序执行。
-parfor (pointIndex = 1:pointCount, workerCount)
-    pointCfg = cfg;
-    switch string(scanKind)
-        case "jitter"
-            pointCfg.attitude.stdDeg = scanPoints(pointIndex) * ...
-                ones(size(cfg.attitude.stdDeg));
-        case "snapshots"
-            pointCfg.timeline.L = scanPoints(pointIndex);
-        case "snr"
-            pointCfg.signal.snrDb = scanPoints(pointIndex);
+% 无池时按配置顺序执行；只复用已经开启的并行池。
+if workerCount == 0
+    for pointIndex = 1:pointCount
+        [pointResults{pointIndex}, seeds{pointIndex}] = collectSweepPoint( ...
+            cfg, scanKind, experimentName, experimentIndex, scanPoints, ...
+            pointIndex, periodCount, methodNames);
     end
-    pointCfg = uav.config.validate(pointCfg);
-    % WCO半径由实验开始前的固定设计分布标定，扫描时不使用当前真值重算。
-    pointCfg.beamforming.epsilonS = cfg.beamforming.epsilonS;
-    [pointResults{pointIndex}, seeds{pointIndex}] = uav.experiment.collectClassicMethods( ...
-        pointCfg, experimentIndex, pointIndex, periodCount, methodNames);
-    fprintf('%s：扫描点 %d/%d 完成（%g）\n', experimentName, ...
-        pointIndex, pointCount, scanPoints(pointIndex));
+else
+    parfor (pointIndex = 1:pointCount, workerCount)
+        [pointResults{pointIndex}, seeds{pointIndex}] = collectSweepPoint( ...
+            cfg, scanKind, experimentName, experimentIndex, scanPoints, ...
+            pointIndex, periodCount, methodNames);
+    end
 end
 
 for pointIndex = 1:pointCount
@@ -181,6 +175,28 @@ actualCounts = struct('trials', trialCount, ...
     'methods', methodCount);
 result = uav.experiment.finalize(result, summaryTable, fig, cfg, ...
     actualCounts, experimentTimer);
+end
+
+function [pointResult, seeds] = collectSweepPoint(cfg, scanKind, experimentName, ...
+        experimentIndex, scanPoints, pointIndex, periodCount, methodNames)
+% 串行和并行共用扫描点配置、子流编号和进度打印。
+pointCfg = cfg;
+value = scanPoints(pointIndex);
+switch string(scanKind)
+    case "jitter"
+        pointCfg.attitude.stdDeg = value * ones(size(cfg.attitude.stdDeg));
+    case "snapshots"
+        pointCfg.timeline.L = value;
+    case "snr"
+        pointCfg.signal.snrDb = value;
+end
+pointCfg = uav.config.validate(pointCfg);
+% WCO半径由实验开始前的固定设计分布标定，扫描时不使用当前真值重算。
+pointCfg.beamforming.epsilonS = cfg.beamforming.epsilonS;
+[pointResult, seeds] = uav.experiment.collectClassicMethods( ...
+    pointCfg, experimentIndex, pointIndex, periodCount, methodNames);
+fprintf('%s：扫描点 %d/%d 完成（%g）\n', experimentName, ...
+    pointIndex, numel(scanPoints), value);
 end
 
 function [summaryTable,sinrSummary] = appendComparison(summaryTable,sinrSummary, ...
