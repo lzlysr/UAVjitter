@@ -1,5 +1,5 @@
-function [RinHat,diagnostics] = localCovfit(obs,cfg,applyRefinement)
-%LOCALCOVFIT Capon局部干扰峰细化与非负协方差拟合，固定最终期望参考。
+function [RinHat,diagnostics,peaks] = localCovfit(obs,cfg,applyRefinement)
+%LOCALCOVFIT Capon局部干扰峰细化与非负协方差拟合，可复用全域峰做导频确认。
 %   移植自研究分支1477a46的refined_nnls0，不是Le全分区版本。
 %   流程：低加载谱→局部峰→有界连续干扰方向细化→联合NNLS→剔除期望组。
 %   两种CovFit共用本实现和incm.localCovfit参数；仅applyRefinement不同。
@@ -17,7 +17,11 @@ front.incm.staticCovfit.peakNmsRadiusBins=settings.peakNmsRadiusBins;
 front.incm.staticCovfit.maximumCandidateCount=settings.maximumCandidateCount;
 front.incm.staticCovfit.fitRegularization=settings.fitRegularization;
 original=uav.incm.covfitFrontEnd(obs,front);
-[A,D,nodes,candidateSelection]=uav.spectrum.localPeakCandidates(obs.Rx,original,front);
+if nargout >= 3
+    [A,D,nodes,candidateSelection,peaks]=uav.spectrum.localPeakCandidates(obs.Rx,original,front);
+else
+    [A,D,nodes,candidateSelection]=uav.spectrum.localPeakCandidates(obs.Rx,original,front);
+end
 initialNodes=nodes;initialManifold=A;
 if applyRefinement
     [A,nodes,refinement]=uav.spectrum.refineInterfererCandidates(obs,nodes,D,front);

@@ -535,7 +535,7 @@ snapshotResult = exp07_classic_method_snapshot_sweep(cfg);
 前两页PPT大纲、论文依据、公式边界及完整参数说明见
 [组会大纲与实验说明](docs/incm_presentation_outline_and_experiments_2026-10-20.md)。
 
-### 实验8：固定32快拍、三轴各5° RMS抖动，扫描输入SNR
+### 实验 8 固定快拍数和三轴抖动 RMS，扫描输入 SNR
 
 ```matlab
 startup;
@@ -552,16 +552,16 @@ snrResult = exp08_classic_method_snr_sweep(cfg);
 |---|---|
 | `cfg.experiments.snrSweepDb` | `-10:5:30`，单阵元输入SNR，单位dB |
 | `cfg.experiments.classicSnrSnapshotCount` | `32`，固定每周期快拍数 |
-| `cfg.experiments.classicSnrJitterStdDeg` | `[5,5,5]`，固定各轴稳态RMS为5°，不是每周期角度固定5° |
-| `cfg.experiments.classicSnrMethodNames` | 独立选择比较方法，默认与实验6/7当前完整组合一致 |
+| `cfg.experiments.classicSnrJitterStdDeg` | 由 `config.m` 独立指定各轴稳态 RMS，复现各轴 5° 的对照时设为 `[5,5,5]` |
+| `cfg.experiments.classicSnrMethodNames` | 独立选择比较方法，包含第 10.5 节的两种联合方法 |
 | `cfg.experiments.periodCounts.snrSweep` | 每个试次使用的周期数，由profile的`sweepPeriods`决定 |
 
 实验8会在自身配置副本上覆盖`timeline.L`和`attitude.stdDeg`，不会修改调用者
 配置或实验6/7的运行条件。每个点只改变期望信号功率
 `P_s=noisePower*10^(SNR/10)`；干扰INR、噪声功率、几何和算法参数保持不变，
-WCO半径在扫描前固定。结果MAT中的`cfg`保存固定条件，逐点SNR见`scanPoints`；
+选用 WCO 时在扫描前固定半径。结果 MAT 中的 `cfg` 保存固定条件，逐点 SNR 见 `scanPoints`。
 其中`cfg.signal.snrDb`仍是扫描前的基准值，不代表所有点都用了同一SNR。
-各SNR点按原有规则使用不同随机姿态实现，故5°抖动下Oracle曲线不保证每一步
+各SNR点按原有规则使用不同随机姿态实现，故非零抖动下Oracle曲线不保证每一步
 严格增加5 dB。若单独将实验8抖动改回零，固定干扰时Oracle输出SINR的dB值
 才应随输入SNR按1:1斜率增加，而不是水平线。
 
@@ -623,6 +623,28 @@ r8 = exp08_classic_method_snr_sweep(cfg);
 CSV 的 `fullCaponVsCaponBase*` 和 `pureSubspaceVsCaponBase*` 给出两个版本
 减去子空间时序＋Capon 底座的逐点中位 SINR 差值及配对 95% 区间。MAT 中对应字段
 位于 `result.summary.sinr`。
+
+### 10.5 实验 6、7、8 的导频联合对准
+
+三种方法共用同一份被动时序估计和同一批观测。每个周期只更新一次干扰历史，改变方法顺序或只跑反馈版都不会多推进历史。对准使用当前周期的全部已知导频，不预测下一周期。
+
+| 方法 | 标准 MVDR 使用的期望导向 | 当期 INCM |
+| --- | --- | --- |
+| `incm_covfit_refined_temporal` | 固定名义方向 | 被动时序 CovFit |
+| `incm_covfit_refined_temporal_joint` | 导频确认的服务峰，失败时回退名义方向 | 保持被动结果 |
+| `incm_covfit_refined_temporal_joint_feedback` | 与联合版相同 | 仅在确认成功后重新分类并拟合一次 |
+
+**两道干扰门限** 在 [config.m](config.m) 中统一配置。`cfg.incm.localCovfit.peakThresholdRatio = 0.15` 按可选峰中最高的谱值筛选被动候选。`cfg.incm.temporalCovfit.minimumTrackPowerRatio = 0` 取消历史登记和补充新干扰时的相对功率下限。拟合功率仍须为正，距离、功率比和去重检查继续生效。
+
+**主动对准流程**
+
+1. [identify.m](src/+uav/+alignment/identify.m) 复用被动前端已计算的全域 Capon 局部峰，在分区和 15% 筛选之前提取候选，以免漏掉较弱的服务峰。按谱值从高到低最多取 `min(M-1, maximumCandidateCount)` 个方向组成矩阵 $A$。
+2. [confirmPilot.m](src/+uav/+alignment/confirmPilot.m) 用 $Y=A^\dagger X$ 分离信号。对每一行 $y_i$ 与已知导频 $s$ 计算归一化相关平方 $c_i=|y_i s^H|^2/(\|y_i\|^2\|s\|^2)$，选得分最高的峰。默认 `cfg.alignment.fallbackToNominal = true`。最高分低于 `cfg.alignment.feedbackMinScore = 0.30` 时，两种联合方法使用名义导向和被动 INCM。关闭回退只影响低分时的导向选择，低分仍禁止反馈。没有候选时始终回退。
+3. [joint.m](src/+uav/+alignment/joint.m) 只在反馈版确认成功时重拟合。用归一化导向内积模平方判断相似性，门限为 `cfg.alignment.feedbackSimilarity = 0.95`。从干扰组移除与服务峰高度相似的项，再从已细化的候选中补回不同于服务峰和现有干扰的方向。联合拟合功率后，只有干扰和噪声进入 INCM。反馈不写回下一周期。
+
+两种新方法已加入 `classicJitterMethodNames`、`classicSnapshotMethodNames` 和 `classicSnrMethodNames`。同时选择相应方法时，CSV 的 `jointVsPassive*` 表示联合版相对被动版的中位 SINR 差值及配对 95% 区间，`feedbackVsJoint*` 表示反馈版相对联合版的增量。MAT 中对应字段位于 `result.summary.sinr`。
+
+逐周期调试时，查看 `uav.experiment.runClassicMethods` 返回的 `record.diagnostics{方法序号}.reconstruction.alignment`，其中 `score`、`fallback`、`feedbackApplied`、`removed` 和 `restored` 分别记录确认分数、是否回退、是否反馈、移除及恢复的候选数。单独调用 `uav.incm.reconstruct` 时，使用剥离真值的观测，求权参考取 `diagnostics.alignment.reference`。
 
 ## 11. 结果文件
 

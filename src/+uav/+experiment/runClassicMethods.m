@@ -30,9 +30,14 @@ diagnostics = cell(1, methodCount);
 methodStatus = repmat("ok",1,methodCount);
 notApplicableReason = strings(1,methodCount);
 
-% 两种细化方法共享同一单周期解。计时仍给每种方法计入完整的细化耗时。
+% 单周期解、被动时序解和导频判决均只在本次调用内复用。
+% 三种方法无论如何排序，都只推进一次被动历史，并各自计入所用步骤的耗时。
 refinedIncm = [];
 refinedTime = 0;
+passiveIncm = [];
+service = [];
+jointNames = ["incm_covfit_refined_temporal_joint","incm_covfit_refined_temporal_joint_feedback"];
+needPeaks = any(ismember(methodNames,jointNames));
 for methodIndex = 1:methodCount
     methodTimer = tic;
     reusedTime = 0;
@@ -121,9 +126,11 @@ for methodIndex = 1:methodCount
                 'reconstruction', reconstructionDiagnostics, ...
                 'beamforming', beamformingDiagnostics);
         case {"incm_covfit", "incm_covfit_refined", "incm_covfit_refined_temporal", ...
+                "incm_covfit_refined_temporal_joint","incm_covfit_refined_temporal_joint_feedback", ...
                 "incm_covfit_refined_temporal_capon","incm_covfit_refined_temporal_hybrid", ...
                 "incm_covfit_refined_temporal_capon_base","incm_covfit_refined_temporal_pure_subspace"}
-            % 各CovFit重构使用同一名义导向与标准MVDR。
+            % 每个方法从名义参考开始，避免主动对准影响随后运行的被动方法。
+            reference = aRef;
             if method=="incm_covfit"
                 [estimatedIncm, reconstructionDiagnostics] = ...
                     uav.incm.upaCovfit(safeObservation, cfg);
@@ -133,7 +140,11 @@ for methodIndex = 1:methodCount
             else
                 if isempty(refinedIncm)
                     refinementTimer = tic;
-                    [refinedIncm,refinedDiagnostics] = uav.incm.localCovfit(safeObservation,cfg);
+                    if needPeaks
+                        [refinedIncm,refinedDiagnostics,peaks] = uav.incm.localCovfit(safeObservation,cfg);
+                    else
+                        [refinedIncm,refinedDiagnostics] = uav.incm.localCovfit(safeObservation,cfg);
+                    end
                     refinedTime = toc(refinementTimer);
                 else
                     reusedTime = refinedTime;
@@ -141,6 +152,31 @@ for methodIndex = 1:methodCount
                 if method=="incm_covfit_refined"
                     estimatedIncm = refinedIncm;
                     reconstructionDiagnostics = refinedDiagnostics;
+                elseif method=="incm_covfit_refined_temporal" || ismember(method,jointNames)
+                    if isempty(passiveIncm)
+                        passiveTimer=tic;
+                        [passiveIncm,state.temporalCovfit,passiveDiagnostics] = ...
+                            uav.incm.temporalCovfit(safeObservation,state.temporalCovfit,cfg, ...
+                            refinedIncm,refinedDiagnostics);
+                        passiveTime=toc(passiveTimer);
+                    else
+                        reusedTime=reusedTime+passiveTime;
+                    end
+                    estimatedIncm=passiveIncm;
+                    reconstructionDiagnostics=passiveDiagnostics;
+                    if ismember(method,jointNames)
+                        if isempty(service)
+                            confirmTimer=tic;
+                            service=uav.alignment.identify(safeObservation,cfg,peaks);
+                            confirmTime=toc(confirmTimer);
+                        else
+                            reusedTime=reusedTime+confirmTime;
+                        end
+                        [estimatedIncm,reconstructionDiagnostics]=uav.alignment.joint( ...
+                            safeObservation.Rx,cfg,passiveIncm,passiveDiagnostics, ...
+                            endsWith(method,"_feedback"),service);
+                        reference=service.reference;
+                    end
                 else
                     switch method
                         case "incm_covfit_refined_temporal_capon"
@@ -149,8 +185,6 @@ for methodIndex = 1:methodCount
                             stateField = 'temporalHybridCovfit';
                         case "incm_covfit_refined_temporal_capon_base"
                             stateField = 'temporalSubspaceCaponBase';
-                        otherwise
-                            stateField = 'temporalCovfit';
                     end
                     [estimatedIncm,state.(stateField),reconstructionDiagnostics] = ...
                         uav.incm.temporalCovfit(safeObservation,state.(stateField),cfg, ...
@@ -159,7 +193,7 @@ for methodIndex = 1:methodCount
             end
             reconstructionDiagnostics.method = method;
             [weight, beamformingDiagnostics] = uav.beamforming.solve( ...
-                "mvdr", estimatedIncm, aRef, cfg);
+                "mvdr", estimatedIncm, reference, cfg);
             methodDiagnostics = struct( ...
                 'reconstruction', reconstructionDiagnostics, ...
                 'beamforming', beamformingDiagnostics);
@@ -229,7 +263,8 @@ allowed = ["oracle", "nsb", "frozen_mvdr", "scm_mvdr", "nlms", ...
     "rls", "pi", "dl_mvdr", "esp", "wco", "incm_covfit", "incm_covfit_refined", "incm_integral_processed", "incm_integral_origin", ...
     "incm_capon_point","incm_urglq","incm_covfit_refined_temporal","incm_covfit_refined_temporal_capon", ...
     "incm_covfit_refined_temporal_hybrid", ...
-    "incm_covfit_refined_temporal_capon_base","incm_covfit_refined_temporal_pure_subspace"];
+    "incm_covfit_refined_temporal_capon_base","incm_covfit_refined_temporal_pure_subspace", ...
+    "incm_covfit_refined_temporal_joint","incm_covfit_refined_temporal_joint_feedback"];
 if isempty(methodNames) || any(strlength(methodNames) == 0) || ...
         numel(unique(methodNames)) ~= numel(methodNames) || ...
         any(~ismember(methodNames, allowed))

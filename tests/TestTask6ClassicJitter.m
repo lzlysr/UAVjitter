@@ -17,10 +17,11 @@ classdef TestTask6ClassicJitter < matlab.unittest.TestCase
         % 核对用户当前默认子集，同时允许选择任意合法非空组合。
         function configAllowsSelectableClassicMethodCombinations(testCase)
             cfg = config('smoke');
-            % 当前“已完成工作”图默认比较原五种方法并加入现有static；合法全集
-            % 仍由配置校验器维护，用户可以继续改成任意非空且不重复子集。
+            % 默认同时展示被动时序、导频联合和当期反馈，仍可改成任意合法子集。
             expected = ["oracle", "dl_mvdr", "esp", "wco", ...
-                "incm_integral_processed", "incm_covfit_refined"];
+                "incm_integral_origin", "incm_covfit", "incm_covfit_refined", ...
+                "incm_covfit_refined_temporal", "incm_covfit_refined_temporal_joint", ...
+                "incm_covfit_refined_temporal_joint_feedback"];
 
             testCase.verifyEqual(cfg.experiments.classicJitterMethodNames, expected);
             testCase.verifyGreaterThan( ...

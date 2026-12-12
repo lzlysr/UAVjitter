@@ -35,6 +35,12 @@ switch method
             [RinHat,diagnostics]=uav.incm.localCovfit(obs,cfg);
         end
         nextState=struct('method',method);
+    case {"incm_covfit_refined_temporal_joint","incm_covfit_refined_temporal_joint_feedback"}
+        % 独立调用时也只推进一次被动历史。求权请使用 diagnostics.alignment.reference。
+        [base,detail,peaks]=uav.incm.localCovfit(obs,cfg);
+        [passive,nextState,d]=uav.incm.temporalCovfit(obs,priorState,cfg,base,detail);
+        service=uav.alignment.identify(obs,cfg,peaks);
+        [RinHat,diagnostics]=uav.alignment.joint(obs.Rx,cfg,passive,d,endsWith(method,"_feedback"),service);
     case {"incm_covfit_refined_temporal","incm_covfit_refined_temporal_capon", ...
             "incm_covfit_refined_temporal_hybrid","incm_covfit_refined_temporal_capon_base", ...
             "incm_covfit_refined_temporal_pure_subspace"}
@@ -53,7 +59,7 @@ switch method
         nextState = struct('method',"incm_integral_origin");
     otherwise
         error('uav:incm:UnsupportedMethod', ...
-            '支持六种incm_*方法及temporal重构。');
+            '未知的 INCM 重构方法。');
 end
 diagnostics.method=method;
 diagnostics.desiredExclusionHalfWidthDeg=uav.spectrum.desiredExclusionHalfWidth(cfg);

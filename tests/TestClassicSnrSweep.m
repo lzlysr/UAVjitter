@@ -13,7 +13,10 @@ classdef TestClassicSnrSweep < matlab.unittest.TestCase
             cfg=config("smoke");
             testCase.verifyEqual(cfg.experiments.snrSweepDb,-10:5:30);
             testCase.verifyEqual(cfg.experiments.classicSnrSnapshotCount,32);
-            testCase.verifyEqual(cfg.experiments.classicSnrJitterStdDeg,[5,5,5]);
+            % 实验8允许独立调节三轴抖动，数值由当前配置决定。
+            testCase.verifySize(cfg.experiments.classicSnrJitterStdDeg,[1,3]);
+            testCase.verifyTrue(all(isfinite(cfg.experiments.classicSnrJitterStdDeg)));
+            testCase.verifyGreaterThanOrEqual(cfg.experiments.classicSnrJitterStdDeg,zeros(1,3));
             cfg.experiments.classicSnrMethodNames=["oracle","CovFit"];
             checked=uav.config.validate(cfg);
             testCase.verifyEqual(checked.experiments.classicSnrMethodNames,["oracle","incm_covfit"]);
@@ -43,6 +46,9 @@ classdef TestClassicSnrSweep < matlab.unittest.TestCase
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
             for shape={[3,3],[9,1]}
                 cfg=config("smoke");cfg.array.Nx=shape{1}(1);cfg.array.Ny=shape{1}(2);
+                % UPA 按实际配置验证，ULA 单独固定为原来的 5 度对照。
+                if cfg.array.Ny==1, cfg.experiments.classicSnrJitterStdDeg=[5,5,5]; end
+                expectedStd=cfg.experiments.classicSnrJitterStdDeg;
                 % 故意令全局条件与实验8不同，以验证专用配置实际覆盖生效。
                 cfg.timeline.L=8;cfg.attitude.stdDeg=[2,3,4];
                 cfg.monteCarlo.nTrials=1;cfg.experiments.periodCounts.snrSweep=1;
@@ -56,7 +62,7 @@ classdef TestClassicSnrSweep < matlab.unittest.TestCase
                 r=exp08_classic_method_snr_sweep(cfg);
                 testCase.verifyEqual(r.status,"complete");
                 testCase.verifyEqual(r.cfg.timeline.L,32);
-                testCase.verifyEqual(r.cfg.attitude.stdDeg,[5,5,5]);
+                testCase.verifyEqual(r.cfg.attitude.stdDeg,expectedStd);
                 testCase.verifyEqual(cfg.timeline.L,8);
                 testCase.verifyEqual(cfg.attitude.stdDeg,[2,3,4]);
                 testCase.verifyEqual(r.cfg.sources.interfererInrDb,cfg.sources.interfererInrDb);
@@ -64,7 +70,9 @@ classdef TestClassicSnrSweep < matlab.unittest.TestCase
                 testCase.verifyEqual(r.methodNames,cfg.experiments.classicSnrMethodNames);
                 testCase.verifyTrue(all(isfinite(r.raw.sinrLinear),'all'));
                 % 非零抖动应实际传入模型；不同SNR点不强制使用同一姿态实现。
-                testCase.verifyTrue(all(r.raw.desiredSteeringMismatchNormalized>0,'all'));
+                if all(expectedStd>0)
+                    testCase.verifyTrue(all(r.raw.desiredSteeringMismatchNormalized>0,'all'));
+                end
                 for m=2:numel(r.methodNames)
                     testCase.verifyEqual(r.raw.snapshotSignatures(:,:,:,1,:),r.raw.snapshotSignatures(:,:,:,m,:));
                 end
@@ -85,7 +93,7 @@ classdef TestClassicSnrSweep < matlab.unittest.TestCase
             for name={'rawDir','figureDir','tableDir','logDir'}
                 cfg.output.(name{1})=fullfile(folder.Folder,name{1});
             end
-            % 人工零抖动夹具保留理论斜率检查，不修改正式5度默认值。
+            % 人工零抖动夹具保留理论斜率检查，不修改正式配置。
             cfg.experiments.classicSnrJitterStdDeg=[0,0,0];
             cfg.experiments.classicSnrMethodNames="oracle";
             cfg.experiments.snrSweepDb=[-10,30];

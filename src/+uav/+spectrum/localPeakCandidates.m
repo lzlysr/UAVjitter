@@ -1,6 +1,6 @@
-function [A, desiredCount, nodes, diagnostics] = localPeakCandidates(Rx, original, cfg, fullVisibleDomain)
+function [A, desiredCount, nodes, diagnostics, peaks] = localPeakCandidates(Rx, original, cfg, fullVisibleDomain)
 %LOCALPEAKCANDIDATES 提取干扰局部极大值，而不是最强相邻网格单元。
-%   期望字典沿用原CovFit；最终波束参考始终由实验层固定为名义导向。
+%   期望字典沿用原CovFit。可选第五项保存分区和门限筛选之前的全域局部峰。
 %   不使用真实干扰数或方向；阈值、上限、加载沿用原配置。
 if nargin < 4, fullVisibleDomain = false; end
 local = cfg;
@@ -20,6 +20,11 @@ for dr=-1:1
         neighbor(rows,cols)=map(rows-dr,cols-dc);
         isPeak=isPeak & map>=neighbor;
     end
+end
+if nargout >= 5
+    visible=cfg.derived.spectrumGrid.visibleLinearIndices;
+    peaks.indices=find(isPeak(visible));
+    peaks.values=power(visible(peaks.indices));
 end
 if ~fullVisibleDomain
     allNodes=[s.xiX(:),s.xiY(:)];
