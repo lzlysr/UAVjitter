@@ -30,13 +30,12 @@ diagnostics = cell(1, methodCount);
 methodStatus = repmat("ok",1,methodCount);
 notApplicableReason = strings(1,methodCount);
 
-% 单周期解、被动时序解和导频判决均只在本次调用内复用。
-% 三种方法无论如何排序，都只推进一次被动历史，并各自计入所用步骤的耗时。
+% 联合方法只复用单周期细化解和导频判决。仅选中被动时序方法时才推进对应轨迹。
+% 各方法计时均包含复用的步骤，方法顺序不影响参考导向。
 refinedIncm = [];
 refinedTime = 0;
-passiveIncm = [];
 service = [];
-jointNames = ["incm_covfit_refined_temporal_joint","incm_covfit_refined_temporal_joint_feedback"];
+jointNames = ["incm_covfit_refined_joint","incm_covfit_refined_joint_feedback"];
 needPeaks = any(ismember(methodNames,jointNames));
 for methodIndex = 1:methodCount
     methodTimer = tic;
@@ -126,7 +125,7 @@ for methodIndex = 1:methodCount
                 'reconstruction', reconstructionDiagnostics, ...
                 'beamforming', beamformingDiagnostics);
         case {"incm_covfit", "incm_covfit_refined", "incm_covfit_refined_temporal", ...
-                "incm_covfit_refined_temporal_joint","incm_covfit_refined_temporal_joint_feedback", ...
+                "incm_covfit_refined_joint","incm_covfit_refined_joint_feedback", ...
                 "incm_covfit_refined_temporal_capon","incm_covfit_refined_temporal_hybrid", ...
                 "incm_covfit_refined_temporal_capon_base","incm_covfit_refined_temporal_pure_subspace"}
             % 每个方法从名义参考开始，避免主动对准影响随后运行的被动方法。
@@ -152,31 +151,22 @@ for methodIndex = 1:methodCount
                 if method=="incm_covfit_refined"
                     estimatedIncm = refinedIncm;
                     reconstructionDiagnostics = refinedDiagnostics;
-                elseif method=="incm_covfit_refined_temporal" || ismember(method,jointNames)
-                    if isempty(passiveIncm)
-                        passiveTimer=tic;
-                        [passiveIncm,state.temporalCovfit,passiveDiagnostics] = ...
-                            uav.incm.temporalCovfit(safeObservation,state.temporalCovfit,cfg, ...
-                            refinedIncm,refinedDiagnostics);
-                        passiveTime=toc(passiveTimer);
+                elseif method=="incm_covfit_refined_temporal"
+                    [estimatedIncm,state.temporalCovfit,reconstructionDiagnostics] = ...
+                        uav.incm.temporalCovfit(safeObservation,state.temporalCovfit,cfg, ...
+                        refinedIncm,refinedDiagnostics);
+                elseif ismember(method,jointNames)
+                    if isempty(service)
+                        confirmTimer=tic;
+                        service=uav.alignment.identify(safeObservation,cfg,peaks);
+                        confirmTime=toc(confirmTimer);
                     else
-                        reusedTime=reusedTime+passiveTime;
+                        reusedTime=reusedTime+confirmTime;
                     end
-                    estimatedIncm=passiveIncm;
-                    reconstructionDiagnostics=passiveDiagnostics;
-                    if ismember(method,jointNames)
-                        if isempty(service)
-                            confirmTimer=tic;
-                            service=uav.alignment.identify(safeObservation,cfg,peaks);
-                            confirmTime=toc(confirmTimer);
-                        else
-                            reusedTime=reusedTime+confirmTime;
-                        end
-                        [estimatedIncm,reconstructionDiagnostics]=uav.alignment.joint( ...
-                            safeObservation.Rx,cfg,passiveIncm,passiveDiagnostics, ...
-                            endsWith(method,"_feedback"),service);
-                        reference=service.reference;
-                    end
+                    [estimatedIncm,reconstructionDiagnostics]=uav.alignment.joint( ...
+                        safeObservation.Rx,cfg,refinedIncm,refinedDiagnostics, ...
+                        endsWith(method,"_feedback"),service);
+                    reference=service.reference;
                 else
                     switch method
                         case "incm_covfit_refined_temporal_capon"
@@ -264,7 +254,7 @@ allowed = ["oracle", "nsb", "frozen_mvdr", "scm_mvdr", "nlms", ...
     "incm_capon_point","incm_urglq","incm_covfit_refined_temporal","incm_covfit_refined_temporal_capon", ...
     "incm_covfit_refined_temporal_hybrid", ...
     "incm_covfit_refined_temporal_capon_base","incm_covfit_refined_temporal_pure_subspace", ...
-    "incm_covfit_refined_temporal_joint","incm_covfit_refined_temporal_joint_feedback"];
+    "incm_covfit_refined_joint","incm_covfit_refined_joint_feedback"];
 if isempty(methodNames) || any(strlength(methodNames) == 0) || ...
         numel(unique(methodNames)) ~= numel(methodNames) || ...
         any(~ismember(methodNames, allowed))

@@ -5,7 +5,7 @@ function [A,nodes,d] = refineInterfererCandidates(obs, nodes, D, cfg, fullVisibl
 %   默认仅优化期望区外的干扰节点；全域模式保留可见圆盘约束供后续关联。
 if nargin < 5, fullVisibleDomain = false; end
 if isfield(cfg.derived,'arrayType') && cfg.derived.arrayType == "ULA"
-    [A,nodes,d] = uav.spectrum.refineUlaCandidates(obs,nodes,D,cfg);
+    [A,nodes,d] = uav.spectrum.refineUlaCandidates(obs,nodes,D,cfg,fullVisibleDomain);
     return;
 end
 M=cfg.derived.M;

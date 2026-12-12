@@ -577,7 +577,7 @@ validateAlgorithmIntegerScalar(classic.esp.signalSubspaceDimension, ...
 end
 
 function validateExperimentParameters(cfg)
-jointMethods = ["incm_covfit_refined_temporal_joint","incm_covfit_refined_temporal_joint_feedback"];
+jointMethods = ["incm_covfit_refined_joint","incm_covfit_refined_joint_feedback"];
 expectedMethods = ["oracle", "frozen", "scm", "dl", "incm_integral_processed", "temporal"];
 allowedExp02Methods = expectedMethods;
 allowedClassicMethods = ["oracle", "nsb", "frozen_mvdr", "scm_mvdr", ...
@@ -627,12 +627,18 @@ if any(ismember(selectedClassicMethods,jointMethods))
             ~islogical(cfg.alignment.fallbackToNominal) || ~isscalar(cfg.alignment.fallbackToNominal)
         experimentError('联合对准需配置导频分数、导向相似度和逻辑型回退开关。');
     end
+    if any(selectedClassicMethods==jointMethods(2))
+        if ~isfield(cfg.alignment,'feedbackMergeDistance')
+            experimentError('单周期反馈需要全域候选去重距离。');
+        end
+        validatePositiveFiniteScalar(cfg.alignment.feedbackMergeDistance,'alignment.feedbackMergeDistance');
+    end
     validateUnitIntervalScalar(cfg.alignment.feedbackMinScore,'alignment.feedbackMinScore',true);
     validateUnitIntervalScalar(cfg.alignment.feedbackSimilarity,'alignment.feedbackSimilarity',false);
 end
 newMethods=["incm_capon_point","incm_urglq","incm_covfit_refined_temporal","incm_covfit_refined_temporal_capon", ...
     "incm_covfit_refined_temporal_hybrid", ...
-    "incm_covfit_refined_temporal_capon_base","incm_covfit_refined_temporal_pure_subspace",jointMethods];
+    "incm_covfit_refined_temporal_capon_base","incm_covfit_refined_temporal_pure_subspace"];
 if any(ismember(selectedClassicMethods,newMethods(1:2))) && ...
         ~all(isfield(cfg.incm,{'caponCandidates','localCovfit'}))
     experimentError('新增Capon方法需要caponCandidates配置及共用候选/噪声前端配置。');

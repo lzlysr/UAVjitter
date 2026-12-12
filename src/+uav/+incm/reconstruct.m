@@ -35,12 +35,12 @@ switch method
             [RinHat,diagnostics]=uav.incm.localCovfit(obs,cfg);
         end
         nextState=struct('method',method);
-    case {"incm_covfit_refined_temporal_joint","incm_covfit_refined_temporal_joint_feedback"}
-        % 独立调用时也只推进一次被动历史。求权请使用 diagnostics.alignment.reference。
+    case {"incm_covfit_refined_joint","incm_covfit_refined_joint_feedback"}
+        % 联合版与反馈版均无跨期状态。求权时使用 diagnostics.alignment.reference。
         [base,detail,peaks]=uav.incm.localCovfit(obs,cfg);
-        [passive,nextState,d]=uav.incm.temporalCovfit(obs,priorState,cfg,base,detail);
         service=uav.alignment.identify(obs,cfg,peaks);
-        [RinHat,diagnostics]=uav.alignment.joint(obs.Rx,cfg,passive,d,endsWith(method,"_feedback"),service);
+        [RinHat,diagnostics]=uav.alignment.joint(obs.Rx,cfg,base,detail,endsWith(method,"_feedback"),service);
+        nextState=struct('method',method);
     case {"incm_covfit_refined_temporal","incm_covfit_refined_temporal_capon", ...
             "incm_covfit_refined_temporal_hybrid","incm_covfit_refined_temporal_capon_base", ...
             "incm_covfit_refined_temporal_pure_subspace"}
